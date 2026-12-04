@@ -5,7 +5,7 @@ import { imageName, present } from "../engine/present.ts";
 import { planRequestSchema } from "../engine/plans.ts";
 import type { BuiltinModule, ModuleDef, ResourceDef } from "../engine/types.ts";
 import type { Store } from "../engine/store.ts";
-import type { SettingsService } from "../settings/service.ts";
+import type { SettingsReader } from "../settings/service.ts";
 
 type Obj = Record<string, unknown>;
 
@@ -128,13 +128,16 @@ export interface BuildInput {
   modules: ModuleDef[];
   builtins: Map<string, BuiltinModule>;
   store: Store;
-  settings: SettingsService;
+  /** Configurações do workspace (caem nas da instância). */
+  settings: SettingsReader;
   baseUrl: string;
+  /** /api/v1/w/<handle> */
+  apiPrefix: string;
   only?: string;
 }
 
 export function buildOpenApi(input: BuildInput): Obj {
-  const { settings, baseUrl, store } = input;
+  const { settings, baseUrl, store, apiPrefix } = input;
   const modules = input.only ? input.modules.filter((m) => m.slug === input.only) : input.modules;
   const components = baseComponents();
   const schemas = components.schemas as Obj;
@@ -148,12 +151,12 @@ export function buildOpenApi(input: BuildInput): Obj {
       post: { tags: ["auth"], summary: "Gera um access_token (JWT)", description: "Com e-mail e senha de um usuário da tela ou com uma API key. Use o token em Authorization: Bearer.", operationId: "authToken", security: [], requestBody: { required: true, content: { "application/json": { schema: ref("TokenRequest") } } }, responses: { "200": json(ref("TokenResponse")), ...errors("400", "401") } },
     };
     paths["/api/v1/auth/me"] = { get: { tags: ["auth"], summary: "Quem sou eu (credencial atual)", operationId: "authMe", security: [], responses: { "200": json({ type: "object", properties: { kind: { type: "string" }, name: { type: ["string", "null"] }, role: { type: ["string", "null"] }, scopes: { type: "array", items: { type: "string" } } } }) } } };
-    paths["/api/v1"] = { get: { tags: ["auth"], summary: "Catálogo de módulos", operationId: "catalog", security: [], responses: { "200": json({ type: "object" }) } } };
+    paths[apiPrefix] = { get: { tags: ["auth"], summary: "Catálogo de módulos do workspace", operationId: "catalog", responses: { "200": json({ type: "object" }) } } };
   }
 
   for (const m of modules) {
     const M = pascal(m.slug);
-    const prefix = `/api/v1/${m.slug}`;
+    const prefix = `${apiPrefix}/${m.slug}`;
     const builtin = input.builtins.get(m.slug);
     const op = (slug: string) => `${m.slug}_${slug}`.replace(/[^a-zA-Z0-9_]/g, "_");
     const viewTag = `${m.slug} · views`;
@@ -164,7 +167,7 @@ export function buildOpenApi(input: BuildInput): Obj {
       const tag = `${m.slug} · ${r.slug}`;
       tags.push({ name: tag, description: `${r.labelPlural}${r.description ? ` — ${r.description}` : ""}` });
       const sample = store.all(m.slug, r.slug)[0];
-      const example = sample ? present(m.slug, r, sample, { baseUrl }) : undefined;
+      const example = sample ? present(m.slug, r, sample, { baseUrl, apiPrefix }) : undefined;
       schemas[R] = { ...recordSchema(r), ...(example ? { examples: [example] } : {}), "x-views": r.views ?? {}, "x-title-field": r.titleField };
       schemas[`${R}Input`] = inputSchema(r);
       schemas[`${R}Patch`] = inputSchema(r, true);

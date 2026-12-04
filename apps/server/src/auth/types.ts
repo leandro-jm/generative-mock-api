@@ -1,4 +1,5 @@
-export type Role = "admin" | "editor" | "viewer";
+/** admin: administra a instância (usuários, convites, configurações). user: dono do próprio workspace. */
+export type Role = "admin" | "user";
 
 export interface Principal {
   kind: "session" | "apiKey" | "jwt" | "anonymous";
@@ -7,12 +8,13 @@ export interface Principal {
   name?: string;
   scopes: string[];
   keyId?: string;
+  /** Workspace ao qual a credencial dá acesso (o do dono). */
+  workspaceId?: string;
 }
 
 export const ROLE_SCOPES: Record<Role, string[]> = {
   admin: ["*"],
-  editor: ["*"],
-  viewer: ["*:read"],
+  user: ["*"],
 };
 
 /** Scopes: "*", "<módulo>:*", "<módulo>:read|write", "*:read|write". write inclui read. */

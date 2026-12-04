@@ -1,11 +1,11 @@
 import type { Faker } from "@faker-js/faker";
 import type { EngineContext } from "../../engine/types.ts";
-import type { SettingsService } from "../../settings/service.ts";
+import type { SettingsReader } from "../../settings/service.ts";
 import { CAPITAIS, circlePolygon, genCep, genCnpj, genCpf, genPis, pointNear } from "../../lib/br.ts";
 import { round2 } from "../../lib/util.ts";
 import { calcFolha, calcRescisao, type Faixa, type Tabelas } from "./calculos.ts";
 
-export function tabelas(s: SettingsService): Tabelas {
+export function tabelas(s: SettingsReader): Tabelas {
   return {
     inss: s.get<Faixa[]>("rh.inssFaixas"),
     irrf: s.get<Faixa[]>("rh.irrfFaixas"),

@@ -248,11 +248,11 @@ export const livrosModule: BuiltinModule = {
       mode: "read",
       params: z.object({ isbn: z.string() }),
       response: z.record(z.string(), z.unknown()),
-      handler: ({ params, baseUrl }, ctx) => {
+      handler: ({ params, baseUrl, apiPrefix }, ctx) => {
         const clean = String(params.isbn).replace(/[^0-9Xx]/g, "").toUpperCase();
         const rec = ctx.store.all("livros", "livros").find((l) => String(l.isbn13).replace(/-/g, "") === clean || String(l.isbn10 ?? "").toUpperCase() === clean);
         if (!rec) throw notFound(`Nenhum livro com ISBN ${params.isbn}.`);
-        return present("livros", DEF.resources.find((r) => r.slug === "livros")!, rec, { baseUrl });
+        return present("livros", DEF.resources.find((r) => r.slug === "livros")!, rec, { baseUrl, apiPrefix });
       },
     },
   ],

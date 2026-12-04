@@ -32,7 +32,7 @@ function widget(f: FieldDef): string {
 }
 
 /** Schema de entrada + uiSchema (widgets, máscaras, etapas, opções) + valores iniciais. */
-export function formView(m: ModuleDef, r: ResourceDef, store: Store, mode: "create" | "edit", record?: Record<string, unknown>) {
+export function formView(m: ModuleDef, r: ResourceDef, store: Store, mode: "create" | "edit", record: Record<string, unknown> | undefined, apiPrefix: string) {
   const editable = r.fields.filter((f) => !f.readOnly);
   const uiSchema: Record<string, unknown> = {};
   for (const f of editable) {
@@ -47,7 +47,7 @@ export function formView(m: ModuleDef, r: ResourceDef, store: Store, mode: "crea
       if (target) {
         const rows = store.all(m.slug, target.slug);
         ui.options = rows.slice(0, 500).map((row) => ({ value: row.id, label: titleOf(target, row) }));
-        ui.optionsSource = `/api/v1/${m.slug}/${target.slug}?fields=${target.titleField}&limit=100&q={busca}`;
+        ui.optionsSource = `${apiPrefix}/${m.slug}/${target.slug}?fields=${target.titleField}&limit=100&q={busca}`;
         ui.optionsTotal = rows.length;
       }
     }
@@ -74,7 +74,7 @@ export function formView(m: ModuleDef, r: ResourceDef, store: Store, mode: "crea
     resource: r.slug,
     title: mode === "create" ? `Novo ${r.label.toLowerCase()}` : `Editar ${r.label.toLowerCase()} #${record?.id}`,
     mode,
-    submit: mode === "create" ? { method: "POST", url: `/api/v1/${m.slug}/${r.slug}` } : { method: "PUT", url: `/api/v1/${m.slug}/${r.slug}/${record?.id}` },
+    submit: mode === "create" ? { method: "POST", url: `${apiPrefix}/${m.slug}/${r.slug}` } : { method: "PUT", url: `${apiPrefix}/${m.slug}/${r.slug}/${record?.id}` },
     schema: inputSchema(r),
     uiSchema,
     steps,

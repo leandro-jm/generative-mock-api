@@ -1,15 +1,17 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { post } from "../lib/api";
 import { Button, ErrorBox, Field, Input, Logo, ThemeSelector } from "../components/ui";
 import { LoginShowcase } from "../components/landing/Showcase";
 
 const LINK = "text-fg-2 underline decoration-line-strong underline-offset-2 hover:text-fg hover:decoration-fg";
 
-export function LoginPage({ appName }: { appName: string }) {
+export function LoginPage({ appName, signup }: { appName: string; signup: "closed" | "invite" | "open" }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const deleted = new URLSearchParams(location.search).get("conta") === "excluida";
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -45,7 +47,7 @@ export function LoginPage({ appName }: { appName: string }) {
                 <span className="text-sm font-medium text-fg-2">Entrar</span>
               </div>
               <div className="space-y-4 p-5">
-                <p className="text-sm text-fg-2">Entre para gerenciar as APIs mockadas.</p>
+                {deleted ? <p className="rounded-lg border border-line bg-surface-2 p-3 text-sm text-fg-2">Sua conta e o workspace foram excluídos.</p> : <p className="text-sm text-fg-2">Entre para gerenciar as APIs mockadas.</p>}
                 <ErrorBox error={error} />
                 <Field label="E-mail"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="username" /></Field>
                 <Field label="Senha"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></Field>
@@ -54,8 +56,7 @@ export function LoginPage({ appName }: { appName: string }) {
             </form>
           </div>
           <p className="flex justify-center gap-4 border-t border-line px-6 py-4 text-xs text-fg-3">
-            <a href="/docs" className={LINK}>Documentação da API</a>
-            <a href="/openapi.json" className={LINK}>openapi.json</a>
+            {signup === "open" ? <>Não tem conta? <Link to="/cadastro" className={LINK}>Criar conta</Link></> : signup === "invite" ? "Cadastro só por convite: peça um link ao admin." : "Contas são criadas pelo admin."}
           </p>
         </div>
       </aside>

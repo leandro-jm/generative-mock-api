@@ -37,8 +37,13 @@ export const patch = <T,>(url: string, body: unknown) => api<T>(url, { method: "
 export const del = <T,>(url: string) => api<T>(url, { method: "DELETE" });
 
 // ---------- Tipos das respostas ----------
-export type Role = "admin" | "editor" | "viewer";
-export interface User { id: string; name: string; email: string; role: Role; active: boolean; created_at: string }
+export type Role = "admin" | "user";
+export interface User { id: string; name: string; email: string; role: Role; active: boolean; last_login_at: string | null; created_at: string; handle?: string | null }
+export interface Workspace { id: string; handle: string; apiBase: string; url: string; docs: string }
+export interface Invite { id: string; email: string | null; role: Role; note: string | null; created_by_name?: string | null; expires_at: string; used_at: string | null; used_by_email?: string | null; revoked_at: string | null; created_at: string; status: "pending" | "used" | "expired" | "revoked" }
+export interface AuditEntry { id: number; at: string; actor_user_id: string | null; actor_email: string | null; target_email: string | null; ip: string | null; action: string; target: string | null; meta: Record<string, unknown> | null }
+export interface Builtin { slug: string; title: string; description: string; resources: number; installed: boolean }
+export interface SetupStatus { needsSetup: boolean; setupTokenRequired: boolean; appName: string; signup: "closed" | "invite" | "open"; minPasswordLength: number }
 export type ViewKey = "table" | "card" | "form" | "plan" | "map" | "chart" | "diagram";
 export interface ModuleSummary {
   slug: string;
@@ -69,5 +74,6 @@ export interface Chart { name?: string; title: string; description?: string | nu
 export interface Diagram { name: string; title: string; description: string | null; kind: "tree" | "graph" | "flow"; nodes: { id: string; label: string; type: string; parentId?: string | null; data: Record<string, unknown> }[]; edges: { id: string; source: string; target: string; label?: string }[] }
 export interface PlanImpact { resource: string; resourceLabel: string; id: number | null; label: string; effect: "create" | "update" | "delete" | "unlink"; diff: Record<string, { before: unknown; after: unknown }> | null; reason: string | null }
 export interface Plan { id: string; module: string; action: string; resource: string | null; title: string; summary: string; severity: "low" | "medium" | "high"; status: string; totals: Record<string, number>; impacts: PlanImpact[]; warnings: string[]; confirmation: { required: boolean; phrase: string | null; expiresAt: string; confirmUrl: string; cancelUrl: string }; result?: { deleted: number; updated: number; created: { resource: string; id: number }[] } | null }
-export interface ApiKey { id: string; name: string; prefix: string; scopes: string[]; user_id: string; user_name?: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null; created_at: string }
-export interface SettingView { key: string; group: string; label: string; description: string; type: "string" | "text" | "number" | "boolean" | "select" | "secret" | "json"; options?: { value: string; label: string }[]; placeholder?: string; restart: boolean; env?: string; source: "ui" | "env" | "default"; value: unknown; default: unknown; isSet?: boolean }
+export interface ApiKey { id: string; name: string; prefix: string; scopes: string[]; user_id: string; workspace_id: string; user_name?: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null; created_at: string }
+export interface SettingView { key: string; group: string; label: string; description: string; type: "string" | "text" | "number" | "boolean" | "select" | "secret" | "json"; scope: "instance" | "workspace" | "user"; options?: { value: string; label: string }[]; placeholder?: string; restart: boolean; env?: string; source: "ui" | "env" | "default" | "instance"; value: unknown; default: unknown; isSet?: boolean }
+export interface SettingGroup { id: string; label: string; description: string }

@@ -93,3 +93,21 @@ describe("query", () => {
     expect(() => parseListQuery(r, { sort: "foo" }, { limit: 20, maxLimit: 100 })).toThrow();
   });
 });
+
+describe("handles e proxy confiável", async () => {
+  const { handleProblem, suggestHandle } = await import("../src/lib/handles.ts");
+  const { parseTrustProxy } = await import("../src/env.ts");
+  it("valida handles e sugere livres", () => {
+    expect(handleProblem("meu-time")).toBeNull();
+    for (const bad of ["ab", "-x-", "x--y", "Maiuscula", "admin", "w", "a".repeat(33)]) expect(handleProblem(bad), bad).not.toBeNull();
+    expect(suggestHandle("Maria.Silva", () => false)).toBe("maria-silva");
+    expect(suggestHandle("admin", (h) => h === "admin-2")).toBe("admin-3");
+    expect(suggestHandle("x", () => false)).toBe("x-ws");
+  });
+  it("TRUST_PROXY: padrão só redes privadas", () => {
+    expect(parseTrustProxy(undefined)).toBe("loopback,linklocal,uniquelocal");
+    expect(parseTrustProxy("0")).toBe(false);
+    expect(parseTrustProxy("2")).toBe(2);
+    expect(parseTrustProxy("10.0.0.0/8")).toBe("10.0.0.0/8");
+  });
+});

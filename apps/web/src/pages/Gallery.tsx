@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router";
 import type { FeatureCollection } from "geojson";
 import { get, post, type Chart, type Diagram, type ModuleDetail, type ModuleSummary, type Plan, type PlanAction, type ViewKey } from "../lib/api";
 import { VIEW_LABEL } from "../lib/format";
-import { useSession } from "../lib/session";
+import { useApiBase } from "../lib/session";
 import { Button, Card, Code, Empty, ErrorBox, Field, Input, Loading, PageHeader, Select, Tabs, useToast } from "../components/ui";
 import { DataTable } from "../components/views/DataTable";
 import { CardGrid } from "../components/views/CardGrid";
@@ -72,40 +72,41 @@ export function GalleryPage() {
 }
 
 function TableTab({ m }: { m: ModuleDetail }) {
+  const apiBase = useApiBase();
   const [r, setR] = useState("");
   return (
     <div className="space-y-3">
       <ResourcePicker m={m} value={r} onChange={setR} />
-      {r && <><Endpoint url={`/api/v1/${m.slug}/${r}/_views/table?page=1&limit=15&q=&sort=`} /><DataTable key={r} module={m.slug} resource={r} /></>}
+      {r && <><Endpoint url={`${apiBase}/${m.slug}/${r}/_views/table?page=1&limit=15&q=&sort=`} /><DataTable key={r} module={m.slug} resource={r} /></>}
     </div>
   );
 }
 
 function CardTab({ m }: { m: ModuleDetail }) {
+  const apiBase = useApiBase();
   // O recurso principal (com mais campos) primeiro: Filmes antes de Pessoas.
   const withImage = m.definition.resources.filter((x) => x.fields.some((f) => f.type === "image")).sort((a, b) => b.fields.length - a.fields.length);
   const [r, setR] = useState("");
   return (
     <div className="space-y-3">
       <ResourcePicker m={m} value={r} onChange={setR} filter={withImage.length ? (x) => withImage.includes(x) : undefined} order={withImage.map((x) => x.slug)} />
-      {r && <><Endpoint url={`/api/v1/${m.slug}/${r}/_views/card?limit=12`} /><CardGrid key={r} module={m.slug} resource={r} /></>}
+      {r && <><Endpoint url={`${apiBase}/${m.slug}/${r}/_views/card?limit=12`} /><CardGrid key={r} module={m.slug} resource={r} /></>}
     </div>
   );
 }
 
 function FormTab({ m }: { m: ModuleDetail }) {
+  const apiBase = useApiBase();
   const [r, setR] = useState("");
   const [n, setN] = useState(0);
   const toast = useToast();
   const qc = useQueryClient();
-  const { user } = useSession();
   return (
     <div className="space-y-3">
       <ResourcePicker m={m} value={r} onChange={setR} />
       {r && (
         <>
-          <Endpoint url={`/api/v1/${m.slug}/${r}/_views/form?mode=create`} />
-          {user.role === "viewer" && <p className="text-sm text-warning">Seu papel (viewer) não permite salvar; o formulário é só para visualizar.</p>}
+          <Endpoint url={`${apiBase}/${m.slug}/${r}/_views/form?mode=create`} />
           <div className="max-w-3xl">
             <DynamicForm key={`${r}-${n}`} module={m.slug} resource={r} onSaved={(rec) => { toast(`Criado #${rec.id}.`); setN(n + 1); qc.invalidateQueries({ queryKey: ["table", m.slug] }); }} />
           </div>
@@ -125,6 +126,7 @@ function ParamInput({ name, schema, value, onChange }: { name: string; schema: R
 }
 
 function PlanTab({ m }: { m: ModuleDetail }) {
+  const apiBase = useApiBase();
   const qc = useQueryClient();
   const [idx, setIdx] = useState(0);
   const [ids, setIds] = useState("1");
@@ -147,7 +149,7 @@ function PlanTab({ m }: { m: ModuleDetail }) {
     try {
       const filterObj = Object.fromEntries(filter.split("\n").map((l) => l.split("=").map((s) => s.trim())).filter(([k, v]) => k && v));
       const body = { action: action.action, resource: action.resource, ...(Object.keys(filterObj).length ? { filter: filterObj } : { ids: ids.split(",").map((s) => Number(s.trim())).filter(Boolean) }), params: values };
-      setPlan(await post<Plan>(`/api/v1/${m.slug}/plans`, body));
+      setPlan(await post<Plan>(`${apiBase}/${m.slug}/plans`, body));
     } catch (e) {
       setError(e);
     } finally {
@@ -170,7 +172,7 @@ function PlanTab({ m }: { m: ModuleDetail }) {
         </Field>
         {Object.entries(props).map(([k, s]) => <ParamInput key={k} name={k} schema={s} value={values[k]} onChange={(v) => setValues((x) => ({ ...x, [k]: v }))} />)}
         <Button loading={busy} onClick={build}>Gerar plano</Button>
-        <Endpoint method="POST" url={`/api/v1/${m.slug}/plans`} />
+        <Endpoint method="POST" url={`${apiBase}/${m.slug}/plans`} />
         <Code>{JSON.stringify({ action: action.action, resource: action.resource, ids: ids.split(",").map((s) => Number(s.trim())).filter(Boolean), params: values }, null, 2)}</Code>
       </div>
       <div>
@@ -182,8 +184,9 @@ function PlanTab({ m }: { m: ModuleDetail }) {
 }
 
 function MapTab({ m }: { m: ModuleDetail }) {
+  const apiBase = useApiBase();
   const [r, setR] = useState("");
-  const url = `/api/v1/${m.slug}/${r}/_views/map`;
+  const url = `${apiBase}/${m.slug}/${r}/_views/map`;
   const { data, error, isLoading } = useQuery({ queryKey: ["map", m.slug, r], queryFn: () => get<FeatureCollection & { bbox?: number[] }>(url), enabled: Boolean(r) });
   return (
     <div className="space-y-3">
@@ -196,7 +199,8 @@ function MapTab({ m }: { m: ModuleDetail }) {
 }
 
 function ChartTab({ m }: { m: ModuleDetail }) {
-  const list = useQuery({ queryKey: ["charts", m.slug], queryFn: () => get<{ data: { name: string; title: string; url: string; description: string | null }[] }>(`/api/v1/${m.slug}/_views/charts`) });
+  const apiBase = useApiBase();
+  const list = useQuery({ queryKey: ["charts", m.slug], queryFn: () => get<{ data: { name: string; title: string; url: string; description: string | null }[] }>(`${apiBase}/${m.slug}/_views/charts`) });
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {list.data?.data.map((c) => <ChartCard key={c.name} url={c.url} title={c.title} />)}
@@ -218,7 +222,8 @@ function ChartCard({ url, title }: { url: string; title: string }) {
 }
 
 function DiagramTab({ m }: { m: ModuleDetail }) {
-  const list = useQuery({ queryKey: ["diagrams", m.slug], queryFn: () => get<{ data: { name: string; title: string; url: string; kind: string }[] }>(`/api/v1/${m.slug}/_views/diagrams`) });
+  const apiBase = useApiBase();
+  const list = useQuery({ queryKey: ["diagrams", m.slug], queryFn: () => get<{ data: { name: string; title: string; url: string; kind: string }[] }>(`${apiBase}/${m.slug}/_views/diagrams`) });
   const [name, setName] = useState("");
   const current = list.data?.data.find((d) => d.name === name) ?? list.data?.data[0];
   const d = useQuery({ queryKey: ["diagram", current?.url], queryFn: () => get<Diagram>(current!.url), enabled: Boolean(current) });

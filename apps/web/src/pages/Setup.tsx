@@ -2,8 +2,8 @@ import { useState, type FormEvent } from "react";
 import { post } from "../lib/api";
 import { Button, ErrorBox, Field, Input, Logo, ThemeSelector } from "../components/ui";
 
-export function SetupPage({ tokenRequired }: { tokenRequired: boolean }) {
-  const [form, setForm] = useState({ appName: "Mock API", name: "", email: "", password: "", confirm: "", setupToken: "" });
+export function SetupPage({ tokenRequired, minPasswordLength }: { tokenRequired: boolean; minPasswordLength: number }) {
+  const [form, setForm] = useState({ appName: "Mock API", name: "", email: "", handle: "", password: "", confirm: "", setupToken: "" });
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
@@ -14,7 +14,7 @@ export function SetupPage({ tokenRequired }: { tokenRequired: boolean }) {
     setSaving(true);
     setError(null);
     try {
-      await post("/admin-api/setup", { appName: form.appName, name: form.name, email: form.email, password: form.password, ...(tokenRequired ? { setupToken: form.setupToken } : {}) });
+      await post("/admin-api/setup", { appName: form.appName, name: form.name, email: form.email, password: form.password, ...(form.handle ? { handle: form.handle } : {}), ...(tokenRequired ? { setupToken: form.setupToken } : {}) });
       location.href = "/";
     } catch (err) {
       setError(err);
@@ -36,12 +36,13 @@ export function SetupPage({ tokenRequired }: { tokenRequired: boolean }) {
           <span className="text-sm font-medium text-fg-2">Primeiro acesso</span>
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
-          <p className="text-sm text-fg-2">Crie o usuário administrador. Depois você cadastra outras pessoas em Usuários.</p>
+          <p className="text-sm text-fg-2">Crie o usuário administrador. Ele também ganha um workspace próprio; depois você decide se outras pessoas se cadastram sozinhas, por convite ou só pelo admin (Usuários).</p>
           <ErrorBox error={error} />
           <Field label="Nome do app"><Input value={form.appName} onChange={set("appName")} /></Field>
           <Field label="Seu nome" required><Input value={form.name} onChange={set("name")} required autoFocus /></Field>
           <Field label="E-mail" required><Input type="email" value={form.email} onChange={set("email")} required autoComplete="username" /></Field>
-          <Field label="Senha" required help="Mínimo de 8 caracteres."><Input type="password" value={form.password} onChange={set("password")} minLength={8} required autoComplete="new-password" /></Field>
+          <Field label="Handle do seu workspace" help={<>Suas APIs ficam em <code className="font-mono">/api/v1/w/{form.handle || "<handle>"}</code>. Vazio: sugere pelo e-mail.</>}><Input value={form.handle} onChange={(e) => setForm({ ...form, handle: e.target.value.toLowerCase() })} className="font-mono" maxLength={32} placeholder="minha-equipe" /></Field>
+          <Field label="Senha" required help={`Mínimo de ${minPasswordLength} caracteres.`}><Input type="password" value={form.password} onChange={set("password")} minLength={minPasswordLength} required autoComplete="new-password" /></Field>
           <Field label="Confirme a senha" required><Input type="password" value={form.confirm} onChange={set("confirm")} required autoComplete="new-password" /></Field>
           {tokenRequired && <Field label="Token de setup" required help="Valor da variável SETUP_TOKEN do servidor."><Input value={form.setupToken} onChange={set("setupToken")} required /></Field>}
           <Button type="submit" loading={saving} className="w-full">Criar administrador</Button>

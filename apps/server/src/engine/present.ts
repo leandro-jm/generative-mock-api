@@ -6,12 +6,15 @@ export function imageName(field: string): string {
   return field.replace(/_url$/, "");
 }
 
-export function imagePath(m: string, r: string, id: number, field: string, ext: "svg" | "png" = "svg"): string {
-  return `/api/v1/${m}/${r}/${id}/${imageName(field)}.${ext}`;
+/** apiPrefix: /api/v1/w/<handle> do workspace. */
+export function imagePath(apiPrefix: string, m: string, r: string, id: number, field: string, ext: "svg" | "png" = "svg"): string {
+  return `${apiPrefix}/${m}/${r}/${id}/${imageName(field)}.${ext}`;
 }
 
 export interface PresentOpts {
   baseUrl: string;
+  /** /api/v1/w/<handle>: onde ficam as imagens geradas. */
+  apiPrefix: string;
   fields?: string[];
   expand?: string[];
   store?: Store;
@@ -24,7 +27,7 @@ export function present(m: string, r: ResourceDef, rec: Rec, opts: PresentOpts):
     if (f.type !== "image") continue;
     const v = out[f.name];
     // Valor vazio ou relativo: aponta para o gerador de imagens do próprio servidor.
-    if (v === undefined || v === null || v === "") out[f.name] = `${opts.baseUrl}${imagePath(m, r.slug, rec.id, f.name)}`;
+    if (v === undefined || v === null || v === "") out[f.name] = `${opts.baseUrl}${imagePath(opts.apiPrefix, m, r.slug, rec.id, f.name)}`;
     else if (typeof v === "string" && v.startsWith("/")) out[f.name] = `${opts.baseUrl}${v}`;
   }
   if (opts.expand?.length && opts.store && opts.module) {
@@ -36,7 +39,7 @@ export function present(m: string, r: ResourceDef, rec: Rec, opts: PresentOpts):
       const key = name.replace(/_ids?$/, "") || name;
       const lookup = (id: unknown) => {
         const t = typeof id === "number" ? opts.store!.get(m, target.slug, id) : undefined;
-        return t ? present(m, target, t, { baseUrl: opts.baseUrl }) : null;
+        return t ? present(m, target, t, { baseUrl: opts.baseUrl, apiPrefix: opts.apiPrefix }) : null;
       };
       out[key === name ? `${name}_obj` : key] = f.type === "ref" ? lookup(rec[name]) : ((rec[name] as unknown[]) ?? []).map(lookup).filter(Boolean);
     }

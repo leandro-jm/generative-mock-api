@@ -7,7 +7,7 @@ import { useSession } from "../lib/session";
 import { Badge, Button, Card, Code, CopyButton, ErrorBox, Field, Input, Loading, Modal, PageHeader, Select, Switch, useToast } from "../components/ui";
 
 export function ApiKeysPage() {
-  const { user } = useSession();
+  const { user, workspace } = useSession();
   const qc = useQueryClient();
   const toast = useToast();
   const [all, setAll] = useState(false);
@@ -31,7 +31,7 @@ export function ApiKeysPage() {
     <div className="space-y-4">
       <PageHeader
         title="API Keys"
-        description="Chaves para consumir as APIs mockadas (header X-API-Key ou Bearer). O segredo aparece só uma vez."
+        description={<>Chaves para consumir as APIs mockadas do seu workspace (<code className="font-mono">{workspace.apiBase}</code>) pelo header X-API-Key ou Bearer. Uma chave só vale aqui; o segredo aparece uma vez.</>}
         actions={<>{user.role === "admin" && <label className="flex items-center gap-2 text-sm"><Switch checked={all} onChange={setAll} /> Todas</label>}<Button onClick={() => setOpen(true)}><Plus className="size-4" /> Nova chave</Button></>}
       />
       {keys.isLoading ? <Loading /> : (
@@ -65,7 +65,7 @@ export function ApiKeysPage() {
         <div className="space-y-3">
           <p className="text-sm">Copie agora: o segredo não será mostrado de novo.</p>
           <div className="flex items-center gap-2"><code className="flex-1 rounded bg-surface-2 p-2 font-mono text-xs break-all">{secret}</code><CopyButton text={secret ?? ""} /></div>
-          <Code>{`curl -H "X-API-Key: ${secret}" ${location.origin}/api/v1/filmes/filmes?limit=3`}</Code>
+          <Code>{`curl -H "X-API-Key: ${secret}" ${location.origin}${workspace.apiBase}`}</Code>
         </div>
       </Modal>
     </div>
@@ -73,10 +73,9 @@ export function ApiKeysPage() {
 }
 
 function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (secret: string) => void }) {
-  const { user } = useSession();
   const modules = useQuery({ queryKey: ["modules"], queryFn: () => get<{ data: ModuleSummary[] }>("/admin-api/modules") });
   const [name, setName] = useState("");
-  const [preset, setPreset] = useState(user.role === "viewer" ? "*:read" : "*");
+  const [preset, setPreset] = useState("*");
   const [custom, setCustom] = useState<string[]>([]);
   const [days, setDays] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -103,7 +102,7 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
         <Field label="Nome" help="Para lembrar onde a chave é usada."><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="App mobile – homologação" autoFocus /></Field>
         <Field label="Permissões">
           <Select value={preset} onChange={(e) => setPreset(e.target.value)}>
-            {user.role !== "viewer" && <option value="*">Tudo (ler e escrever em todos os módulos)</option>}
+            <option value="*">Tudo (ler e escrever em todos os módulos)</option>
             <option value="*:read">Só leitura em todos os módulos</option>
             <option value="custom">Escolher por módulo</option>
           </Select>
@@ -114,7 +113,7 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
               <div key={m.slug} className="flex items-center justify-between text-sm">
                 <span>{m.title}</span>
                 <span className="flex gap-3">
-                  {(["read", "write"] as const).filter((x) => user.role !== "viewer" || x === "read").map((mode) => (
+                  {(["read", "write"] as const).map((mode) => (
                     <label key={mode} className="flex items-center gap-1"><input type="checkbox" className="accent-[var(--accent)]" checked={custom.includes(`${m.slug}:${mode}`)} onChange={() => toggle(`${m.slug}:${mode}`)} />{mode === "read" ? "ler" : "escrever"}</label>
                   ))}
                 </span>

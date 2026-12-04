@@ -30,7 +30,7 @@ const EXAMPLES = [
 ];
 
 export function AiPage() {
-  const { user } = useSession();
+  const { user, workspace } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
@@ -81,13 +81,12 @@ export function AiPage() {
     }
   };
 
-  if (user.role === "viewer") return <Empty title="Seu papel (viewer) não permite criar módulos." />;
   return (
     <div className="space-y-6">
       <PageHeader title="Gerar com IA" description="Descreva o domínio; a IA desenha os recursos, campos, gráficos, diagramas e ações. O servidor gera os dados localmente e publica CRUD, views e OpenAPI." />
       {status.data && !status.data.configured && (
         <div className="rounded-lg border border-warning-border bg-warning-dim p-3 text-sm text-warning">
-          Provedor de IA não configurado. {user.role === "admin" ? <Link to="/configuracoes" className="font-medium underline">Configure em Configurações → IA generativa.</Link> : "Peça para um admin configurar."}
+          Você ainda não tem um provedor de IA. <Link to="/conta" className="font-medium underline">Cadastre a sua chave em Minha conta → IA generativa.</Link>{user.role === "admin" && <> Como admin, você também pode usar a chave da instância em <Link to="/configuracoes" className="font-medium underline">Configurações</Link>.</>}
         </div>
       )}
       <Card className="space-y-3 p-5">
@@ -107,7 +106,7 @@ export function AiPage() {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">{out.definition.title}</h2>
-              <p className="font-mono text-xs text-fg-3">/api/v1/{out.definition.slug}</p>
+              <p className="font-mono text-xs text-fg-3">{workspace.apiBase}/{out.definition.slug}</p>
               <p className="mt-1 max-w-2xl text-sm text-fg-2">{out.definition.description}</p>
             </div>
             <div className="text-right text-xs text-fg-3">

@@ -3,7 +3,7 @@
 import type { z } from "zod";
 import type { Faker } from "@faker-js/faker";
 import type { Store } from "./store.ts";
-import type { SettingsService } from "../settings/service.ts";
+import type { SettingsReader } from "../settings/service.ts";
 
 export const FIELD_TYPES = [
   "string", "text", "integer", "number", "money", "boolean", "date", "datetime", "time",
@@ -142,7 +142,7 @@ export interface PlanOp {
 
 export interface EngineContext {
   store: Store;
-  settings: SettingsService;
+  settings: SettingsReader;
   faker: (seed?: number) => Faker;
 }
 
@@ -181,7 +181,7 @@ export interface ImageSpecLike {
 
 export const RESERVED_RESOURCE_SLUGS = new Set(["plans", "_views", "_reset", "auth"]);
 
-/** Rota própria de um módulo pronto (path relativo a /api/v1/<módulo>, com :param do Fastify). */
+/** Rota própria de um módulo pronto (path relativo a /api/v1/w/<handle>/<módulo>, com :param do Fastify). */
 export interface CustomRoute {
   method: "GET" | "POST";
   url: string;
@@ -193,5 +193,6 @@ export interface CustomRoute {
   query?: z.ZodObject;
   body?: z.ZodType;
   response: z.ZodType;
-  handler: (input: { params: any; query: any; body: any; baseUrl: string }, ctx: EngineContext) => unknown;
+  /** apiPrefix: /api/v1/w/<handle> do workspace que chamou. */
+  handler: (input: { params: any; query: any; body: any; baseUrl: string; apiPrefix: string }, ctx: EngineContext) => unknown;
 }

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Download, FileJson, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { del, get, post, put, type ModuleDetail, type Plan } from "../lib/api";
 import { number, SOURCE_LABEL } from "../lib/format";
-import { useSession } from "../lib/session";
+import { useApiBase, useSession } from "../lib/session";
 import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, PageHeader, Tabs, Textarea, useToast } from "../components/ui";
 import { DataTable } from "../components/views/DataTable";
 import { DynamicForm } from "../components/views/DynamicForm";
@@ -13,7 +13,8 @@ import { ViewBadges } from "./Modules";
 
 export function ModulePage() {
   const { slug = "" } = useParams();
-  const { user } = useSession();
+  const { workspace } = useSession();
+  const apiBase = useApiBase();
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
@@ -25,7 +26,6 @@ export function ModulePage() {
   const [defOpen, setDefOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const canEdit = user.role !== "viewer";
 
   if (isLoading) return <Loading />;
   if (error || !m) return <ErrorBox error={error} />;
@@ -35,7 +35,7 @@ export function ModulePage() {
   const askDelete = async (id: number) => {
     setPlanError(null);
     try {
-      setPlan(await post<Plan>(`/api/v1/${slug}/plans`, { action: "delete", resource: current, ids: [id] }));
+      setPlan(await post<Plan>(`${apiBase}/${slug}/plans`, { action: "delete", resource: current, ids: [id] }));
     } catch (e) {
       setPlanError(e);
     }
@@ -52,10 +52,10 @@ export function ModulePage() {
     }
   };
   const remove = async () => {
-    if (!confirm(`Excluir o módulo "${m.title}" e todos os dados?`)) return;
+    if (!confirm(m.source === "builtin" ? `Remover o demo "${m.title}" e os dados dele? Dá para instalar de novo depois.` : `Excluir o módulo "${m.title}" e todos os dados?`)) return;
     await del(`/admin-api/modules/${slug}`);
-    await qc.invalidateQueries({ queryKey: ["modules"] });
-    toast("Módulo excluído.");
+    await Promise.all([qc.invalidateQueries({ queryKey: ["modules"] }), qc.invalidateQueries({ queryKey: ["builtins"] })]);
+    toast(m.source === "builtin" ? "Demo removido." : "Módulo excluído.");
     navigate("/modulos");
   };
 
@@ -66,11 +66,11 @@ export function ModulePage() {
         description={m.description}
         actions={
           <>
-            <a href={`/openapi/${slug}.json`} download={`${slug}.openapi.json`}><Button variant="secondary"><Download className="size-4" /> Spec</Button></a>
-            {m.source !== "builtin" && canEdit && <Button variant="secondary" onClick={() => setDefOpen(true)}><FileJson className="size-4" /> Definição</Button>}
-            {m.source !== "builtin" && canEdit && <Button variant="secondary" onClick={() => setMoreOpen(true)}><Sparkles className="size-4" /> Gerar mais dados</Button>}
-            {user.role === "admin" && <Button variant="secondary" loading={busy} onClick={reset}><RotateCcw className="size-4" /> Resetar dados</Button>}
-            {m.source !== "builtin" && canEdit && <Button variant="danger" onClick={remove}><Trash2 className="size-4" /> Excluir</Button>}
+            <a href={`/w/${workspace.handle}/openapi/${slug}.json`} download={`${slug}.openapi.json`}><Button variant="secondary"><Download className="size-4" /> Spec</Button></a>
+            {m.source !== "builtin" && <Button variant="secondary" onClick={() => setDefOpen(true)}><FileJson className="size-4" /> Definição</Button>}
+            {m.source !== "builtin" && <Button variant="secondary" onClick={() => setMoreOpen(true)}><Sparkles className="size-4" /> Gerar mais dados</Button>}
+            <Button variant="secondary" loading={busy} onClick={reset}><RotateCcw className="size-4" /> Resetar dados</Button>
+            <Button variant="danger" onClick={remove}><Trash2 className="size-4" /> {m.source === "builtin" ? "Remover demo" : "Excluir"}</Button>
           </>
         }
       />
@@ -86,21 +86,21 @@ export function ModulePage() {
         <Tabs tabs={m.resources.map((r) => ({ value: r.slug, label: <>{r.labelPlural} <span className="text-xs text-fg-3">{number(r.count)}</span></> }))} value={current} onChange={setResource} />
         <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <code className="text-xs text-fg-3">GET /api/v1/{slug}/{current}</code>
-            {canEdit && <Button size="sm" onClick={() => setEditing("new")}><Plus className="size-4" /> Novo</Button>}
+            <code className="text-xs text-fg-3">GET {apiBase}/{slug}/{current}</code>
+            <Button size="sm" onClick={() => setEditing("new")}><Plus className="size-4" /> Novo</Button>
           </div>
           <ErrorBox error={planError} />
-          {m.enabled ? <DataTable key={current} module={slug} resource={current} onEdit={canEdit ? setEditing : undefined} onDelete={canEdit ? askDelete : undefined} /> : <p className="text-sm text-fg-2">Ligue o módulo para ver e editar os dados.</p>}
+          {m.enabled ? <DataTable key={current} module={slug} resource={current} onEdit={setEditing} onDelete={askDelete} /> : <p className="text-sm text-fg-2">Ligue o módulo para ver e editar os dados.</p>}
         </div>
       </Card>
 
       <Card className="p-5">
         <h2 className="font-semibold">Endpoints principais</h2>
         <div className="mt-3 grid gap-x-6 gap-y-1 font-mono text-xs text-fg-2 md:grid-cols-2">
-          {m.resources.map((r) => <span key={r.slug}>GET|POST /api/v1/{slug}/{r.slug} · GET|PUT|PATCH|DELETE …/{"{id}"}</span>)}
-          <span>GET /api/v1/{slug}/{"{recurso}"}/_views/{"{table|card|form|map|chart}"}</span>
-          <span>GET /api/v1/{slug}/_views/charts · /_views/diagrams</span>
-          <span>POST /api/v1/{slug}/plans → POST …/plans/{"{id}"}/confirm</span>
+          {m.resources.map((r) => <span key={r.slug}>GET|POST {apiBase}/{slug}/{r.slug} · GET|PUT|PATCH|DELETE …/{"{id}"}</span>)}
+          <span>GET {apiBase}/{slug}/{"{recurso}"}/_views/{"{table|card|form|map|chart}"}</span>
+          <span>GET {apiBase}/{slug}/_views/charts · /_views/diagrams</span>
+          <span>POST {apiBase}/{slug}/plans → POST …/plans/{"{id}"}/confirm</span>
         </div>
       </Card>
 

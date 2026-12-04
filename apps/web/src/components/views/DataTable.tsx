@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Pencil, Search, Trash2 }
 import { get, type TableColumn, type TableView } from "../../lib/api";
 import { date, dateTime, money, number } from "../../lib/format";
 import { Badge, Button, ErrorBox, Input, Loading, cx } from "../ui";
+import { useApiBase } from "../../lib/session";
 
 function cell(col: TableColumn, row: TableView["data"][0]) {
   const v = row[col.key];
@@ -28,12 +29,13 @@ function cell(col: TableColumn, row: TableView["data"][0]) {
 
 /** View table: consome /_views/table com busca, ordenação e paginação. */
 export function DataTable({ module, resource, onEdit, onDelete, extraQuery = "" }: { module: string; resource: string; onEdit?: (id: number) => void; onDelete?: (id: number) => void; extraQuery?: string }) {
+  const apiBase = useApiBase();
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<string>("");
   const params = new URLSearchParams({ page: String(page), limit: "15", ...(search ? { q: search } : {}), ...(sort ? { sort } : {}) });
-  const url = `/api/v1/${module}/${resource}/_views/table?${params}${extraQuery}`;
+  const url = `${apiBase}/${module}/${resource}/_views/table?${params}${extraQuery}`;
   const { data, error, isLoading, isFetching } = useQuery({ queryKey: ["table", module, resource, page, search, sort, extraQuery], queryFn: () => get<TableView>(url), placeholderData: (prev) => prev });
 
   const toggleSort = (key: string) => {

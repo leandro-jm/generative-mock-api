@@ -34,12 +34,17 @@ interface PlanRow {
   created_at: string;
 }
 
+/** Planos de um workspace. apiPrefix monta as URLs de confirmação (/api/v1/w/<handle>). */
 export class PlansService {
   private db: Db;
   private ctx: EngineContext;
-  constructor(db: Db, ctx: EngineContext) {
+  private ws: string;
+  private apiPrefix: string;
+  constructor(db: Db, ctx: EngineContext, workspaceId: string, apiPrefix: string) {
     this.db = db;
     this.ctx = ctx;
+    this.ws = workspaceId;
+    this.apiPrefix = apiPrefix;
   }
 
   /** Ações disponíveis num módulo. */
@@ -156,7 +161,7 @@ export class PlansService {
       built = this.planBulk(m, action, this.targets(m, resourceOf(action.resource), req), req.params ?? {});
     } else {
       const action = custom.find((a) => a.name === req.action);
-      if (!action) throw badRequest(`Ação desconhecida: ${req.action}. Veja GET /api/v1/${m.slug}/plans/_actions.`);
+      if (!action) throw badRequest(`Ação desconhecida: ${req.action}. Veja GET ${this.apiPrefix}/${m.slug}/plans/_actions.`);
       const params = action.params.safeParse(req.params ?? {});
       if (!params.success) throw badRequest("Parâmetros inválidos.", { errors: params.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })) });
       const r = resourceOf(action.resource);
@@ -188,19 +193,19 @@ export class PlansService {
         required: true,
         phrase,
         expiresAt,
-        confirmUrl: `/api/v1/${m.slug}/plans/${planId}/confirm`,
-        cancelUrl: `/api/v1/${m.slug}/plans/${planId}/cancel`,
+        confirmUrl: `${this.apiPrefix}/${m.slug}/plans/${planId}/confirm`,
+        cancelUrl: `${this.apiPrefix}/${m.slug}/plans/${planId}/cancel`,
       },
       createdAt: now(),
     };
     this.db
-      .prepare("INSERT INTO plans (id, module_slug, action, request, body, ops, status, confirm_phrase, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(planId, m.slug, req.action, JSON.stringify(req), JSON.stringify(body), JSON.stringify(built.ops), body.status, phrase, userId ?? null, expiresAt, body.createdAt);
+      .prepare("INSERT INTO plans (id, workspace_id, module_slug, action, request, body, ops, status, confirm_phrase, created_by, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(planId, this.ws, m.slug, req.action, JSON.stringify(req), JSON.stringify(body), JSON.stringify(built.ops), body.status, phrase, userId ?? null, expiresAt, body.createdAt);
     return body;
   }
 
   private row(m: string, planId: string): PlanRow {
-    const row = this.db.prepare("SELECT * FROM plans WHERE id = ? AND module_slug = ?").get(planId, m) as PlanRow | undefined;
+    const row = this.db.prepare("SELECT * FROM plans WHERE id = ? AND workspace_id = ? AND module_slug = ?").get(planId, this.ws, m) as PlanRow | undefined;
     if (!row) throw notFound("Plano não encontrado.");
     return row;
   }
@@ -214,14 +219,14 @@ export class PlansService {
   }
 
   list(m: string, limit = 20) {
-    const rows = this.db.prepare("SELECT id FROM plans WHERE module_slug = ? ORDER BY created_at DESC LIMIT ?").all(m, limit) as { id: string }[];
+    const rows = this.db.prepare("SELECT id FROM plans WHERE workspace_id = ? AND module_slug = ? ORDER BY created_at DESC LIMIT ?").all(this.ws, m, limit) as { id: string }[];
     return rows.map((r) => this.get(m, r.id));
   }
 
   cancel(m: string, planId: string) {
     const row = this.row(m, planId);
     if (row.status !== "pending") throw conflict(`Plano está ${row.status}.`);
-    this.db.prepare("UPDATE plans SET status = 'cancelled' WHERE id = ?").run(planId);
+    this.db.prepare("UPDATE plans SET status = 'cancelled' WHERE id = ? AND workspace_id = ?").run(planId, this.ws);
     return this.get(m, planId);
   }
 
@@ -231,7 +236,7 @@ export class PlansService {
     if (row.status === "blocked") throw conflict("Plano bloqueado: há registros que impedem a operação (ver warnings).");
     if (row.status !== "pending") throw conflict(`Plano já está ${row.status}.`);
     if (row.expires_at < now()) {
-      this.db.prepare("UPDATE plans SET status = 'expired' WHERE id = ?").run(planId);
+      this.db.prepare("UPDATE plans SET status = 'expired' WHERE id = ? AND workspace_id = ?").run(planId, this.ws);
       throw new HttpError(410, "Expirado", "O plano expirou. Gere outro.");
     }
     if (row.confirm_phrase && (phrase ?? "").trim().toUpperCase() !== row.confirm_phrase) {
@@ -254,7 +259,7 @@ export class PlansService {
         else if (op.op === "update" && op.id) result.updated += store.update(m, op.resource, op.id, op.data ?? {}, true) ? 1 : 0;
         else if (op.op === "create") result.created.push({ resource: op.resource, id: store.insert(m, op.resource, op.data ?? {}).id });
       }
-      this.db.prepare("UPDATE plans SET status = 'confirmed', executed_at = ?, result = ? WHERE id = ?").run(now(), JSON.stringify(result), planId);
+      this.db.prepare("UPDATE plans SET status = 'confirmed', executed_at = ?, result = ? WHERE id = ? AND workspace_id = ?").run(now(), JSON.stringify(result), planId, this.ws);
     });
     return this.get(m, planId);
   }

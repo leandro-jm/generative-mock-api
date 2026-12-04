@@ -1,11 +1,11 @@
 // Comportamento do mock: latência artificial, erros sorteados e status forçado por header.
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { SettingsService } from "../settings/service.ts";
+import type { SettingsReader } from "../settings/service.ts";
 import { HttpError, statusTitle } from "../lib/errors.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function applyMockBehaviour(req: FastifyRequest, reply: FastifyReply, settings: SettingsService): Promise<void> {
+export async function applyMockBehaviour(req: FastifyRequest, reply: FastifyReply, settings: SettingsReader): Promise<void> {
   const forcedDelay = Number(req.headers["x-mock-delay"]);
   const min = settings.num("mock.latencyMinMs");
   const max = Math.max(min, settings.num("mock.latencyMaxMs"));

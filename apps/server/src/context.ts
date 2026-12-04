@@ -5,13 +5,14 @@ import type { UsersService } from "./auth/users.ts";
 import type { SessionsService } from "./auth/sessions.ts";
 import type { ApiKeysService } from "./auth/api-keys.ts";
 import type { JwtService } from "./auth/jwt.ts";
-import type { Store } from "./engine/store.ts";
-import type { ModuleRegistry } from "./engine/registry.ts";
-import type { PlansService } from "./engine/plans.ts";
-import type { EngineContext } from "./engine/types.ts";
+import type { InvitesService } from "./auth/invites.ts";
+import type { AccountsService } from "./auth/accounts.ts";
+import type { LoginThrottle } from "./auth/throttle.ts";
+import type { AuditService } from "./audit/service.ts";
+import type { WorkspacesService } from "./workspaces/service.ts";
 import type { AiService } from "./ai/service.ts";
 
-/** Serviços compartilhados pelas rotas. */
+/** Serviços compartilhados pelas rotas. Os dados das APIs mockadas ficam em workspaces.scope(ws). */
 export interface AppContext {
   env: Env;
   db: Db;
@@ -20,9 +21,10 @@ export interface AppContext {
   sessions: SessionsService;
   apiKeys: ApiKeysService;
   jwt: JwtService;
-  store: Store;
-  registry: ModuleRegistry;
-  plans: PlansService;
-  engine: EngineContext;
+  invites: InvitesService;
+  accounts: AccountsService;
+  throttle: LoginThrottle;
+  audit: AuditService;
+  workspaces: WorkspacesService;
   ai: AiService;
 }
