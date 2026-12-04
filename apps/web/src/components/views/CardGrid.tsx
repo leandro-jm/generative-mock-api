@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get, type Card as CardData, type PageMeta } from "../../lib/api";
 import { Badge, Button, ErrorBox, Loading } from "../ui";
+import { useApiBase } from "../../lib/session";
 
 export function CardItem({ card }: { card: CardData }) {
   return (
@@ -29,8 +30,9 @@ export function CardItem({ card }: { card: CardData }) {
 
 /** View card: grade paginada de /_views/card. */
 export function CardGrid({ module, resource }: { module: string; resource: string }) {
+  const apiBase = useApiBase();
   const [page, setPage] = useState(1);
-  const { data, error, isLoading } = useQuery({ queryKey: ["cards", module, resource, page], queryFn: () => get<{ data: CardData[]; meta: PageMeta }>(`/api/v1/${module}/${resource}/_views/card?limit=12&page=${page}`), placeholderData: (p) => p });
+  const { data, error, isLoading } = useQuery({ queryKey: ["cards", module, resource, page], queryFn: () => get<{ data: CardData[]; meta: PageMeta }>(`${apiBase}/${module}/${resource}/_views/card?limit=12&page=${page}`), placeholderData: (p) => p });
   if (isLoading) return <Loading />;
   return (
     <div className="space-y-3">

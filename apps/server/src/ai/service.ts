@@ -1,5 +1,5 @@
 // Gera módulos a partir de prompts: chama o provedor, converte, valida, corrige uma vez se preciso e monta a prévia.
-import type { SettingsService } from "../settings/service.ts";
+import type { SettingsReader, SettingsService } from "../settings/service.ts";
 import { HttpError } from "../lib/errors.ts";
 import { checkModuleDef } from "../engine/def-schema.ts";
 import { dependencyOrder, genRecord, makeFaker } from "../engine/datagen.ts";
@@ -40,8 +40,13 @@ export function previewRecords(def: ModuleDef, locale: string, perResource = 4):
   return out;
 }
 
+/**
+ * Geração por IA. Cada chamada recebe as configurações de quem pede (BYOK): a chave do usuário ou, se ele não
+ * tiver, a da instância só para admins (ou para todos, com ai.shareInstanceKey).
+ */
 export class AiService {
   private settings: SettingsService;
+  private usage = new Map<string, number[]>();
   /** Provedor falso injetado em testes. */
   override?: AiProvider;
 
@@ -49,25 +54,43 @@ export class AiService {
     this.settings = settings;
   }
 
-  provider(): AiProvider {
+  /** Configurações de IA vistas por um usuário. */
+  readerFor(userId: string, role: string): SettingsReader {
+    return this.settings.forUser(userId, role === "admin" || this.settings.bool("ai.shareInstanceKey"));
+  }
+
+  provider(s: SettingsReader): AiProvider {
     if (this.override) return this.override;
-    return this.settings.str("ai.provider") === "openai" ? openaiProvider(this.settings) : anthropicProvider(this.settings);
+    return s.str("ai.provider") === "openai" ? openaiProvider(s) : anthropicProvider(s);
   }
 
-  status() {
-    const p = this.settings.str("ai.provider");
-    const configured = p === "openai" ? Boolean(this.settings.str("ai.openaiModel")) : Boolean(this.settings.str("ai.anthropicApiKey"));
-    return { provider: p, configured, model: p === "openai" ? this.settings.str("ai.openaiModel") : this.settings.str("ai.anthropicModel") };
+  status(s: SettingsReader) {
+    const p = s.str("ai.provider");
+    const configured = Boolean(this.override) || (p === "openai" ? Boolean(s.str("ai.openaiModel")) : Boolean(s.str("ai.anthropicApiKey")));
+    return { provider: p, configured, model: p === "openai" ? s.str("ai.openaiModel") : s.str("ai.anthropicModel") };
   }
 
-  async test(): Promise<string> {
-    return this.provider().test();
+  async test(s: SettingsReader): Promise<string> {
+    return this.provider(s).test();
   }
 
-  async generate(input: GenerateInput): Promise<GenerateOutput> {
+  /** Conta uma geração do usuário na última hora; 429 acima do limite (null = sem limite). */
+  consume(userId: string, limit: number | null): void {
+    const t = Date.now();
+    const recent = (this.usage.get(userId) ?? []).filter((x) => t - x < 3600_000);
+    if (limit && recent.length >= limit) {
+      const wait = Math.ceil((recent[0] + 3600_000 - t) / 60_000);
+      throw new HttpError(429, "Muitas requisições", `Limite de ${limit} gerações de IA por hora. Tente de novo em ${wait} min.`);
+    }
+    if (this.usage.size > 10_000) this.usage.clear();
+    this.usage.set(userId, [...recent, t]);
+  }
+
+  /** s: configurações de IA do usuário; locale: idioma dos dados do workspace. */
+  async generate(s: SettingsReader, input: GenerateInput & { locale: string }): Promise<GenerateOutput> {
     if (!input.prompt?.trim()) throw new HttpError(400, "Requisição inválida", "Escreva o prompt.");
-    const provider = this.provider();
-    const locale = this.settings.str("data.locale");
+    const provider = this.provider(s);
+    const locale = input.locale;
     const turns: ChatTurn[] = input.history?.length
       ? [...input.history, { role: "user", content: refinePrompt(input.prompt) }]
       : input.previous
@@ -91,8 +114,8 @@ export class AiService {
       def = checkModuleDef(converted.def);
       repaired = true;
     }
-    const max = this.settings.num("ai.maxRecords");
-    const fallback = this.settings.num("ai.defaultRecords");
+    const max = s.num("ai.maxRecords");
+    const fallback = s.num("ai.defaultRecords");
     const counts = Object.fromEntries(def.resources.map((r) => [r.slug, Math.min(max, converted.counts[r.slug] ?? fallback)]));
     return {
       definition: def,

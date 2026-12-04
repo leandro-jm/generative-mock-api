@@ -3,6 +3,8 @@ import { z } from "zod";
 import { badRequest } from "../lib/errors.ts";
 import { FIELD_FORMATS, FIELD_TYPES, RESERVED_RESOURCE_SLUGS, type ModuleDef } from "./types.ts";
 
+const RESERVED_MODULE_SLUGS = new Set(["auth", "w", "docs", "openapi", "health", "admin-api"]);
+
 const slug = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/, "use minúsculas, números e hífen (2 a 48 caracteres)");
 const fieldName = z.string().regex(/^[a-z][a-z0-9_]{0,47}$/, "use snake_case");
 
@@ -82,6 +84,8 @@ export function checkModuleDef(input: unknown): ModuleDef {
   if (!parsed.success) throw badRequest("Definição de módulo inválida.", { errors: parsed.error.issues.map((i) => ({ field: i.path.join("."), message: i.message })) });
   const def = parsed.data as ModuleDef;
   const errors: string[] = [];
+  // Colidem com rotas do motor (/api/v1/auth, /api/v1/w/...).
+  if (RESERVED_MODULE_SLUGS.has(def.slug)) errors.push(`Slug de módulo reservado: ${def.slug}`);
   const slugs = new Set<string>();
   for (const r of def.resources) {
     if (slugs.has(r.slug)) errors.push(`Recurso duplicado: ${r.slug}`);

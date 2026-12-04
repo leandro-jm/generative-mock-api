@@ -4,7 +4,7 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import OpenAI from "openai";
 import { z } from "zod";
 import { HttpError } from "../lib/errors.ts";
-import type { SettingsService } from "../settings/service.ts";
+import type { SettingsReader } from "../settings/service.ts";
 import { aiModuleSchema, strictify, type AiModule } from "./output-schema.ts";
 
 export interface ChatTurn {
@@ -31,13 +31,13 @@ const aiError = (detail: string) => new HttpError(502, "Falha na IA", detail);
 const FALLBACK_MODELS = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
 const NO_EFFORT = /^claude-(3|haiku-4|sonnet-4-5|opus-4-1|opus-4-0)/;
 
-export function anthropicProvider(s: SettingsService): AiProvider {
+export function anthropicProvider(s: SettingsReader): AiProvider {
   const apiKey = s.str("ai.anthropicApiKey");
   const model = s.str("ai.anthropicModel");
-  if (!apiKey) throw new HttpError(400, "IA não configurada", "Informe a Anthropic API key em Configurações → IA generativa.");
+  if (!apiKey) throw new HttpError(400, "IA não configurada", "Informe a sua Anthropic API key em Minha conta → IA generativa.");
   const client = new Anthropic({ apiKey, timeout: 10 * 60_000, maxRetries: 2 });
   const wrap = (err: unknown): never => {
-    if (err instanceof Anthropic.AuthenticationError) throw aiError("Anthropic recusou a API key (401). Confira em Configurações.");
+    if (err instanceof Anthropic.AuthenticationError) throw aiError("Anthropic recusou a API key (401). Confira em Minha conta.");
     if (err instanceof Anthropic.NotFoundError) throw aiError(`Modelo "${model}" não encontrado na Anthropic.`);
     if (err instanceof Anthropic.RateLimitError) throw aiError("Limite de uso da Anthropic atingido (429). Tente de novo em instantes.");
     if (err instanceof Anthropic.BadRequestError) throw aiError(`Anthropic rejeitou o pedido: ${err.message}`);
@@ -80,10 +80,10 @@ export function anthropicProvider(s: SettingsService): AiProvider {
   };
 }
 
-export function openaiProvider(s: SettingsService): AiProvider {
+export function openaiProvider(s: SettingsReader): AiProvider {
   const model = s.str("ai.openaiModel");
   const baseURL = s.str("ai.openaiBaseUrl");
-  if (!model) throw new HttpError(400, "IA não configurada", "Informe o modelo do provedor OpenAI-compatível em Configurações → IA generativa.");
+  if (!model) throw new HttpError(400, "IA não configurada", "Informe o modelo do provedor OpenAI-compatível em Minha conta → IA generativa.");
   const client = new OpenAI({ apiKey: s.str("ai.openaiApiKey") || "sem-chave", baseURL, timeout: 10 * 60_000, maxRetries: 1 });
   const strict = s.bool("ai.openaiJsonSchema");
   const wrap = (err: unknown): never => {

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, get, type FormView, type UiField } from "../../lib/api";
 import { applyMask } from "../../lib/format";
 import { Button, ErrorBox, Field, Input, Loading, Select, Switch, Tabs, Textarea, cx } from "../ui";
+import { useApiBase } from "../../lib/session";
 
 function Widget({ name, ui, value, onChange }: { name: string; ui: UiField; value: unknown; onChange: (v: unknown) => void }) {
   const str = value === null || value === undefined ? "" : String(value);
@@ -108,7 +109,8 @@ function JsonInput({ value, onChange }: { value: unknown; onChange: (v: unknown)
 
 /** View form: monta o formulário a partir de /_views/form (schema + uiSchema + etapas) e envia para a API. */
 export function DynamicForm({ module, resource, id, onSaved, onCancel }: { module: string; resource: string; id?: number; onSaved?: (rec: Record<string, unknown>) => void; onCancel?: () => void }) {
-  const url = `/api/v1/${module}/${resource}/_views/form?mode=${id ? `edit&id=${id}` : "create"}`;
+  const apiBase = useApiBase();
+  const url = `${apiBase}/${module}/${resource}/_views/form?mode=${id ? `edit&id=${id}` : "create"}`;
   const { data, error, isLoading } = useQuery({ queryKey: ["form", module, resource, id], queryFn: () => get<FormView>(url) });
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [step, setStep] = useState(0);

@@ -9,7 +9,7 @@ type Example = { label: string; cmd: string; status: string; ms: number; body: s
 const EXAMPLES: Example[] = [
   {
     label: "Listagem",
-    cmd: 'curl -H "X-API-Key: mk_…" \\\n  "/api/v1/filmes/filmes?limit=2&sort=-ano"',
+    cmd: 'curl -H "X-API-Key: mk_…" \\\n  "/api/v1/w/equipe/filmes/filmes?limit=2&sort=-ano"',
     status: "200 OK",
     ms: 38,
     body: `{
@@ -22,7 +22,7 @@ const EXAMPLES: Example[] = [
   },
   {
     label: "View card",
-    cmd: 'curl -H "X-API-Key: mk_…" \\\n  "/api/v1/rh/colaboradores/_views/card?id=7"',
+    cmd: 'curl -H "X-API-Key: mk_…" \\\n  "/api/v1/w/equipe/rh/colaboradores/_views/card?id=7"',
     status: "200 OK",
     ms: 24,
     body: `{
@@ -37,7 +37,7 @@ const EXAMPLES: Example[] = [
   },
   {
     label: "Plan",
-    cmd: `curl -X POST "/api/v1/rh/plans" \\\n  -d '{"action":"desligar-colaborador","ids":[7]}'`,
+    cmd: `curl -X POST "/api/v1/w/equipe/rh/plans" \\\n  -d '{"action":"desligar-colaborador","ids":[7]}'`,
     status: "201 Created",
     ms: 61,
     body: `{
@@ -47,7 +47,7 @@ const EXAMPLES: Example[] = [
   "totals": { "delete": 3, "update": 2, "create": 1 },
   "confirmation": {
     "phrase": "CONFIRMAR",
-    "confirmUrl": "/api/v1/rh/plans/pl_8f2c/confirm"
+    "confirmUrl": "/api/v1/w/equipe/rh/plans/pl_8f2c/confirm"
   }
 }`,
   },

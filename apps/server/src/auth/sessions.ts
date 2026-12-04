@@ -1,8 +1,27 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "../db/index.ts";
 import { now } from "../db/index.ts";
 import { id, sha256 } from "../lib/util.ts";
 
 export const SESSION_COOKIE = "mock_session";
+/** Em HTTPS o cookie usa o prefixo __Host-: só vale com Secure, Path=/ e sem Domain (não vaza para subdomínios). */
+export const SESSION_COOKIE_HOST = "__Host-mock_session";
+
+/** Em HTTPS só vale o __Host-: um subdomínio irmão não consegue plantar um mock_session e logar a vítima na conta dele. */
+export function sessionToken(req: FastifyRequest): string | undefined {
+  if (req.protocol === "https") return req.cookies?.[SESSION_COOKIE_HOST];
+  return req.cookies?.[SESSION_COOKIE];
+}
+
+export function setSessionCookie(req: FastifyRequest, reply: FastifyReply, token: string, expires: Date): void {
+  const secure = req.protocol === "https";
+  reply.setCookie(secure ? SESSION_COOKIE_HOST : SESSION_COOKIE, token, { path: "/", httpOnly: true, sameSite: "lax", secure, expires });
+}
+
+export function clearSessionCookies(reply: FastifyReply): void {
+  reply.clearCookie(SESSION_COOKIE, { path: "/" });
+  reply.clearCookie(SESSION_COOKIE_HOST, { path: "/", secure: true });
+}
 
 // O cookie leva o token; o banco guarda só o hash.
 export class SessionsService {

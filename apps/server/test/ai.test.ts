@@ -51,24 +51,24 @@ describe("geração por IA", () => {
 
     const save = await app.inject({ method: "POST", url: "/admin-api/modules", headers: { cookie }, payload: { definition: out.definition, counts: out.counts, prompt: "clínica veterinária", source: "ai" } });
     expect(save.statusCode, save.body).toBe(201);
-    const pets = await app.inject({ url: "/api/v1/clinica-vet/pets?expand=tutor_id", headers: { "x-api-key": key } });
+    const pets = await app.inject({ url: "/api/v1/w/equipe/clinica-vet/pets?expand=tutor_id", headers: { "x-api-key": key } });
     expect(pets.json().meta.total).toBe(20);
     expect(pets.json().data[0].tutor.nome).toBeTruthy();
-    expect(pets.json().data[0].foto_url).toContain("/api/v1/clinica-vet/pets/");
-    expect((await app.inject({ url: "/api/v1/clinica-vet/pets/1/foto.png" })).headers["content-type"]).toBe("image/png");
+    expect(pets.json().data[0].foto_url).toContain("/api/v1/w/equipe/clinica-vet/pets/");
+    expect((await app.inject({ url: "/api/v1/w/equipe/clinica-vet/pets/1/foto.png", headers: { "x-api-key": key } })).headers["content-type"]).toBe("image/png");
 
-    const spec = (await app.inject({ url: "/openapi.json" })).json();
-    expect(spec.paths["/api/v1/clinica-vet/pets"]).toBeTruthy();
+    const spec = (await app.inject({ url: "/w/equipe/openapi.json", headers: { cookie } })).json();
+    expect(spec.paths["/api/v1/w/equipe/clinica-vet/pets"]).toBeTruthy();
     expect((await validate(spec)).valid).toBe(true);
 
-    const plan = await app.inject({ method: "POST", url: "/api/v1/clinica-vet/plans", headers: { "x-api-key": key }, payload: { action: "delete", resource: "tutores", ids: [1] } });
+    const plan = await app.inject({ method: "POST", url: "/api/v1/w/equipe/clinica-vet/plans", headers: { "x-api-key": key }, payload: { action: "delete", resource: "tutores", ids: [1] } });
     expect(plan.json().totals.delete).toBeGreaterThanOrEqual(1);
 
     // mais dados e exclusão
     await app.inject({ method: "POST", url: "/admin-api/modules/clinica-vet/generate", headers: { cookie }, payload: { resource: "consultas", count: 5 } });
-    expect((await app.inject({ url: "/api/v1/clinica-vet/consultas", headers: { "x-api-key": key } })).json().meta.total).toBe(45);
+    expect((await app.inject({ url: "/api/v1/w/equipe/clinica-vet/consultas", headers: { "x-api-key": key } })).json().meta.total).toBe(45);
     expect((await app.inject({ method: "DELETE", url: "/admin-api/modules/clinica-vet", headers: { cookie } })).statusCode).toBe(204);
-    expect((await app.inject({ url: "/api/v1/clinica-vet/pets", headers: { "x-api-key": key } })).statusCode).toBe(404);
+    expect((await app.inject({ url: "/api/v1/w/equipe/clinica-vet/pets", headers: { "x-api-key": key } })).statusCode).toBe(404);
   });
 
   it("corrige uma vez quando a definição vem incoerente", async () => {
@@ -88,6 +88,6 @@ describe("geração por IA", () => {
     const cookie = await setupAdmin(app);
     const res = await app.inject({ method: "POST", url: "/admin-api/ai/generate", headers: { cookie }, payload: { prompt: "qualquer coisa" } });
     expect(res.statusCode).toBe(400);
-    expect(res.json().detail).toContain("Configurações");
+    expect(res.json().detail).toContain("Minha conta");
   });
 });

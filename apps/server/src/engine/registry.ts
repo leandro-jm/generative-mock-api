@@ -1,7 +1,6 @@
-// Módulos ativos: os prontos (código) e os guardados no banco (IA/manual).
 import type { Db } from "../db/index.ts";
 import { now } from "../db/index.ts";
-import { badRequest, conflict, notFound } from "../lib/errors.ts";
+import { HttpError, badRequest, conflict, notFound } from "../lib/errors.ts";
 import { makeFaker, seedModule } from "./datagen.ts";
 import type { BuiltinModule, CustomPlanAction, EngineContext, ModuleDef } from "./types.ts";
 
@@ -35,57 +34,81 @@ export interface ModuleSummary {
   updatedAt: string;
 }
 
+/** Revisão global: única entre workspaces, então serve de chave de cache (spec OpenAPI) mesmo depois de recriar o escopo. */
+let revisionCounter = 0;
+const nextRevision = () => ++revisionCounter;
+
+/** Módulos de um workspace: os demos instalados (código) e os guardados no banco (IA/manual). */
 export class ModuleRegistry {
   private builtins: Map<string, BuiltinModule>;
   private defs = new Map<string, ModuleDef>();
   private db: Db;
   private ctx: EngineContext;
+  private ws: string;
+  /** Teto de módulos (null/0 = sem limite). */
+  private maxModules: () => number | null;
   /** Muda a cada alteração de módulos (cache da spec OpenAPI). */
-  revision = 0;
+  revision = nextRevision();
 
-  constructor(db: Db, ctx: EngineContext, builtins: BuiltinModule[]) {
+  constructor(db: Db, ctx: EngineContext, builtins: Map<string, BuiltinModule>, workspaceId: string, maxModules: () => number | null = () => null) {
     this.db = db;
     this.ctx = ctx;
-    this.builtins = new Map(builtins.map((b) => [b.def.slug, b]));
-  }
-
-  /** Garante as linhas dos módulos prontos e semeia os que ainda não têm dados. */
-  init(): void {
-    for (const b of this.builtins.values()) {
-      const row = this.row(b.def.slug);
-      if (!row) {
-        const ts = now();
-        this.db.prepare("INSERT INTO modules (slug, title, description, source, enabled, created_at, updated_at) VALUES (?, ?, ?, 'builtin', 1, ?, ?)").run(b.def.slug, b.def.title, b.def.description, ts, ts);
-      }
-      if (!this.row(b.def.slug)!.seeded_at) this.reset(b.def.slug);
-    }
+    this.builtins = builtins;
+    this.ws = workspaceId;
+    this.maxModules = maxModules;
     this.load();
   }
 
   private row(slug: string): ModuleRow | undefined {
-    return this.db.prepare("SELECT * FROM modules WHERE slug = ?").get(slug) as ModuleRow | undefined;
+    return this.db.prepare("SELECT * FROM modules WHERE workspace_id = ? AND slug = ?").get(this.ws, slug) as ModuleRow | undefined;
   }
 
   private load(): void {
     this.defs.clear();
-    const rows = this.db.prepare("SELECT * FROM modules ORDER BY source = 'builtin' DESC, created_at").all() as unknown as ModuleRow[];
+    const rows = this.db.prepare("SELECT * FROM modules WHERE workspace_id = ? ORDER BY source = 'builtin' DESC, created_at").all(this.ws) as unknown as ModuleRow[];
     for (const row of rows) {
       const def = row.source === "builtin" ? this.builtins.get(row.slug)?.def : row.definition ? (JSON.parse(row.definition) as ModuleDef) : undefined;
       if (def) this.defs.set(row.slug, def);
     }
-    this.revision++;
+    this.revision = nextRevision();
+  }
+
+  private checkQuota(): void {
+    const max = this.maxModules();
+    if (!max) return;
+    const n = (this.db.prepare("SELECT COUNT(*) AS n FROM modules WHERE workspace_id = ?").get(this.ws) as { n: number }).n;
+    if (n >= max) throw new HttpError(403, "Cota excedida", `O workspace pode ter até ${max} módulos. Exclua um antes de criar outro.`, { quota: "modules", limit: max });
   }
 
   builtin(slug: string): BuiltinModule | undefined {
-    return this.builtins.get(slug);
-  }
-
-  allBuiltins(): BuiltinModule[] {
-    return [...this.builtins.values()];
+    return this.defs.has(slug) ? this.builtins.get(slug) : undefined;
   }
 
   customPlans(slug: string): CustomPlanAction[] {
-    return this.builtins.get(slug)?.customPlans ?? [];
+    return this.builtin(slug)?.customPlans ?? [];
+  }
+
+  /** Demos que dá para instalar (e se já estão instalados aqui). */
+  catalog(): { slug: string; title: string; description: string; resources: number; installed: boolean }[] {
+    return [...this.builtins.values()].map((b) => ({ slug: b.def.slug, title: b.def.title, description: b.def.description, resources: b.def.resources.length, installed: this.defs.has(b.def.slug) }));
+  }
+
+  /** Instala um demo no workspace, com uma cópia própria dos dados. */
+  install(slug: string): ModuleSummary {
+    const b = this.builtins.get(slug);
+    if (!b) throw notFound(`Não existe demo "${slug}".`);
+    if (this.row(slug)) throw conflict(`"${slug}" já está instalado.`);
+    this.checkQuota();
+    const ts = now();
+    try {
+      this.ctx.store.transaction(() => {
+        this.db.prepare("INSERT INTO modules (workspace_id, slug, title, description, source, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, 'builtin', 1, ?, ?)").run(this.ws, slug, b.def.title, b.def.description, ts, ts);
+        this.reset(slug);
+      });
+    } finally {
+      this.load();
+    }
+    return this.summary(slug);
   }
 
   /** Definição de um módulo ativo; 404 se não existir ou estiver desligado. */
@@ -103,7 +126,7 @@ export class ModuleRegistry {
   }
 
   enabled(): ModuleDef[] {
-    const on = new Set((this.db.prepare("SELECT slug FROM modules WHERE enabled = 1").all() as { slug: string }[]).map((r) => r.slug));
+    const on = new Set((this.db.prepare("SELECT slug FROM modules WHERE workspace_id = ? AND enabled = 1").all(this.ws) as { slug: string }[]).map((r) => r.slug));
     return [...this.defs.values()].filter((d) => on.has(d.slug));
   }
 
@@ -133,66 +156,76 @@ export class ModuleRegistry {
 
   setEnabled(slug: string, enabled: boolean): void {
     this.getAny(slug);
-    this.db.prepare("UPDATE modules SET enabled = ?, updated_at = ? WHERE slug = ?").run(enabled ? 1 : 0, now(), slug);
-    this.revision++;
+    this.db.prepare("UPDATE modules SET enabled = ?, updated_at = ? WHERE workspace_id = ? AND slug = ?").run(enabled ? 1 : 0, now(), this.ws, slug);
+    this.revision = nextRevision();
   }
 
   /** Volta o módulo aos dados gerados pela semente. */
   reset(slug: string): void {
-    const builtin = this.builtins.get(slug);
+    const row = this.row(slug);
+    if (!row) throw notFound(`Módulo "${slug}" não existe.`);
+    const builtin = row.source === "builtin" ? this.builtins.get(slug) : undefined;
     this.ctx.store.transaction(() => {
       this.ctx.store.clearModule(slug);
       if (builtin) builtin.seed(this.ctx);
       else {
-        const row = this.row(slug);
-        if (!row?.definition) throw notFound(`Módulo "${slug}" não existe.`);
+        if (!row.definition) throw notFound(`Módulo "${slug}" não existe.`);
         const meta = row.ai_meta ? JSON.parse(row.ai_meta) : {};
         const def = JSON.parse(row.definition) as ModuleDef;
         seedModule(this.ctx.store, def, this.ctx.faker(this.ctx.settings.num("data.seed") + row.version), meta.counts ?? this.ctx.settings.num("ai.defaultRecords"));
       }
-      this.db.prepare("UPDATE modules SET seeded_at = ? WHERE slug = ?").run(now(), slug);
+      this.db.prepare("UPDATE modules SET seeded_at = ? WHERE workspace_id = ? AND slug = ?").run(now(), this.ws, slug);
     });
   }
 
   /** Grava (cria ou substitui) um módulo de IA/manual e gera os dados. */
   save(def: ModuleDef, opts: { prompt?: string; aiMeta?: Record<string, unknown>; counts: number | Record<string, number>; replaceData?: boolean }): ModuleSummary {
-    if (this.builtins.has(def.slug)) throw conflict(`"${def.slug}" é um módulo pronto; escolha outro slug.`);
+    if (this.builtins.has(def.slug)) throw conflict(`"${def.slug}" é o nome de um demo; escolha outro slug.`);
     const existing = this.row(def.slug);
+    if (!existing) this.checkQuota();
     const ts = now();
     const meta = { ...(opts.aiMeta ?? {}), counts: opts.counts };
-    if (existing) {
-      this.db
-        .prepare("UPDATE modules SET title = ?, description = ?, source = ?, definition = ?, prompt = COALESCE(?, prompt), ai_meta = ?, version = version + 1, updated_at = ? WHERE slug = ?")
-        .run(def.title, def.description, def.source, JSON.stringify(def), opts.prompt ?? null, JSON.stringify(meta), ts, def.slug);
-    } else {
-      this.db
-        .prepare("INSERT INTO modules (slug, title, description, source, enabled, definition, prompt, ai_meta, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)")
-        .run(def.slug, def.title, def.description, def.source, JSON.stringify(def), opts.prompt ?? null, JSON.stringify(meta), ts, ts);
+    try {
+      this.ctx.store.transaction(() => {
+        if (existing) {
+          this.db
+            .prepare("UPDATE modules SET title = ?, description = ?, source = ?, definition = ?, prompt = COALESCE(?, prompt), ai_meta = ?, version = version + 1, updated_at = ? WHERE workspace_id = ? AND slug = ?")
+            .run(def.title, def.description, def.source, JSON.stringify(def), opts.prompt ?? null, JSON.stringify(meta), ts, this.ws, def.slug);
+        } else {
+          this.db
+            .prepare("INSERT INTO modules (workspace_id, slug, title, description, source, enabled, definition, prompt, ai_meta, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)")
+            .run(this.ws, def.slug, def.title, def.description, def.source, JSON.stringify(def), opts.prompt ?? null, JSON.stringify(meta), ts, ts);
+        }
+        if (!existing || opts.replaceData !== false) this.reset(def.slug);
+      });
+    } finally {
+      this.load();
     }
-    this.load();
-    if (!existing || opts.replaceData !== false) this.reset(def.slug);
     return this.summary(def.slug);
   }
 
   /** Acrescenta registros gerados a um recurso de módulo de IA/manual. */
   generateMore(slug: string, resource: string, count: number): void {
-    if (this.builtins.has(slug)) throw badRequest("Módulos prontos usam reset; gerar mais é para módulos de IA ou manuais.");
+    if (this.isBuiltin(slug)) throw badRequest("Demos usam reset; gerar mais é para módulos de IA ou manuais.");
     const def = this.getAny(slug);
     if (!def.resources.some((r) => r.slug === resource)) throw notFound(`Recurso ${resource} não existe.`);
     seedModule(this.ctx.store, def, makeFaker(this.ctx.settings.str("data.locale"), Date.now() % 100000), { [resource]: count }, "append");
   }
 
+  /** Exclui o módulo e os dados (demos podem ser reinstalados depois). */
   remove(slug: string): void {
-    if (this.builtins.has(slug)) throw badRequest("Módulos prontos não podem ser excluídos; desligue-os.");
     this.getAny(slug);
-    this.ctx.store.clearModule(slug);
-    this.db.prepare("DELETE FROM modules WHERE slug = ?").run(slug);
-    this.db.prepare("DELETE FROM plans WHERE module_slug = ?").run(slug);
+    this.ctx.store.transaction(() => {
+      this.ctx.store.clearModule(slug);
+      this.db.prepare("DELETE FROM plans WHERE workspace_id = ? AND module_slug = ?").run(this.ws, slug);
+      this.db.prepare("DELETE FROM modules WHERE workspace_id = ? AND slug = ?").run(this.ws, slug);
+    });
     this.load();
   }
 
+  /** Módulo que veio de um demo (definido no código). */
   isBuiltin(slug: string): boolean {
-    return this.builtins.has(slug);
+    return this.row(slug)?.source === "builtin";
   }
 }
 

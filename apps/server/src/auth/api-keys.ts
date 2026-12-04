@@ -10,6 +10,7 @@ export interface ApiKey {
   prefix: string;
   scopes: string[];
   user_id: string;
+  workspace_id: string;
   user_name?: string;
   expires_at: string | null;
   last_used_at: string | null;
@@ -41,12 +42,23 @@ export class ApiKeysService {
   }
 
   /** Devolve o segredo uma única vez; só o hash fica guardado. */
-  create(input: { name: string; scopes: string[]; userId: string; expiresAt?: string | null }): { key: ApiKey; secret: string } {
+  /** Chaves ativas (não revogadas nem expiradas) de um usuário. */
+  countActive(userId: string): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)").get(userId, now()) as { n: number }).n;
+  }
+
+  /** A chave ainda vale (JWT emitido a partir dela deixa de valer quando ela é revogada). */
+  isActive(keyId: string): boolean {
+    const row = this.db.prepare("SELECT k.revoked_at, k.expires_at, u.active FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ?").get(keyId) as { revoked_at: string | null; expires_at: string | null; active: number } | undefined;
+    return Boolean(row && !row.revoked_at && row.active && (!row.expires_at || row.expires_at > now()));
+  }
+
+  create(input: { name: string; scopes: string[]; userId: string; workspaceId: string; expiresAt?: string | null }): { key: ApiKey; secret: string } {
     const secret = `mk_${randomBytes(24).toString("base64url")}`;
     const keyId = id();
     this.db
-      .prepare("INSERT INTO api_keys (id, name, prefix, hash, scopes, user_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(keyId, input.name.trim(), secret.slice(0, 10), sha256(secret), JSON.stringify(input.scopes), input.userId, input.expiresAt ?? null, now());
+      .prepare("INSERT INTO api_keys (id, name, prefix, hash, scopes, user_id, workspace_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(keyId, input.name.trim(), secret.slice(0, 10), sha256(secret), JSON.stringify(input.scopes), input.userId, input.workspaceId, input.expiresAt ?? null, now());
     return { key: this.get(keyId)!, secret };
   }
 
@@ -64,7 +76,7 @@ export class ApiKeysService {
     const row = this.db
       .prepare("SELECT k.*, u.role AS user_role, u.name AS user_name, u.active AS user_active FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.hash = ?")
       .get(sha256(secret)) as (Row & { user_role: string; user_name: string; user_active: number }) | undefined;
-    if (!row || row.revoked_at || !row.user_active) return null;
+    if (!row || row.revoked_at || !row.user_active || !row.workspace_id) return null;
     if (row.expires_at && row.expires_at < now()) return null;
     this.db.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?").run(now(), row.id);
     return { key: toKey(row), userRole: row.user_role, userName: row.user_name };

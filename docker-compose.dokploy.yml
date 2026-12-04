@@ -28,7 +28,7 @@ services:
       # Opcional: exige este token para criar o primeiro admin (evita que outra pessoa chegue antes).
       SETUP_TOKEN: ${SETUP_TOKEN:-}
       # O Traefik do Dokploy é um salto; com Cloudflare (proxy laranja) na frente, use 2.
-      TRUST_PROXY: ${TRUST_PROXY:-1}
+      TRUST_PROXY: ${TRUST_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Valores iniciais opcionais das configurações da tela (a tela tem prioridade):
       PUBLIC_URL: ${PUBLIC_URL:-}
